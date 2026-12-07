@@ -8,11 +8,11 @@ import { WebSocketServer } from 'ws';
 import pty from 'node-pty';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const PORT = 8740, HOST = `127.0.0.1:${PORT}`, ORIGIN = `http://${HOST}`;
+const PORT = +process.env.WB_PORT || 8740, HOST = `127.0.0.1:${PORT}`, ORIGIN = `http://${HOST}`;
 const PROJ = join(homedir(), '.claude', 'projects');
 const REG = join(homedir(), '.claude', 'sessions');
 const TRASH = join(HERE, 'trash');
-const GFILE = join(HERE, 'groups.json');
+const GFILE = process.env.WB_GFILE || join(HERE, 'groups.json');
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_AGE = 60 * 864e5, MAX_N = 300;
 
@@ -68,10 +68,12 @@ function sessions() {
 // 과제 묶음: groups.json { groups:[{id,name,dirs:[],fold}], assign:{sessionId:groupId} }
 function loadG() {
   try { return JSON.parse(readFileSync(GFILE, 'utf8')); } catch {}
-  return { groups: [], assign: {} };  // 처음엔 미분류만. 과제는 화면에서 만들고, 폴더 규칙은 groups.json의 dirs로 준다
+  return { groups: [], assign: {} };  // 처음엔 미분류만. 과제는 화면의 "+ 과제"에서 폴더(git)와 함께 만든다
 }
 let G = loadG();
 const saveG = () => writeFileSync(GFILE, JSON.stringify(G, null, 1));
+// api.mjs에 넘기는 것들
+const CTX = { HERE, ORIGIN, HOST, homedir, sessions: () => sessions(), live: () => live(), groups: () => G, saveG: () => saveG(), json: null };
 // 세션의 과제: 직접 옮긴 것 > 폴더가 가장 길게 맞는 과제 > 미분류(null)
 function groupOf(s) {
   const a = G.assign[s.id]; if (a === '-') return null; if (a && G.groups.some(g => g.id === a)) return a;
@@ -110,6 +112,12 @@ const server = http.createServer(async (req, res) => {
   const json = (o, code = 200) => send(code, 'application/json; charset=utf-8', JSON.stringify(o));
   const file = (p, type) => send(200, type, readFileSync(join(HERE, p)));
   const P = url.pathname;
+  // api.mjs: 바뀌면 다음 요청부터 새로 읽는다 (서버·터미널을 다시 시작하지 않고 기능을 고치려고)
+  try {
+    const v = statSync(join(HERE, 'api.mjs')).mtimeMs;
+    const mod = await import('./api.mjs?v=' + v);
+    if (await mod.handle(req, res, url, CTX)) return;
+  } catch (e) { if (e.code !== 'ENOENT') { console.error('api.mjs', e); } }
   if (P === '/') return file('index.html', 'text/html; charset=utf-8');
   if (P === '/xterm.js') return file('node_modules/@xterm/xterm/lib/xterm.js', 'text/javascript');
   if (P === '/xterm.css') return file('node_modules/@xterm/xterm/css/xterm.css', 'text/css');
@@ -135,7 +143,8 @@ const server = http.createServer(async (req, res) => {
       const have = termOf(s.id); if (have) return json({ key: have.key });
       // 다른 창에서 이미 돌고 있으면 두 번 이어 열지 않는다 (같은 기록 파일을 둘이 쓰게 됨)
       if (s.live) return json({ error: 'live' }, 409);
-      return json({ key: spawnTerm({ sid: s.id, cwd: s.cwd, args: ['/k', 'claude', '--resume', s.id], label: s.name || s.first || s.id.slice(0, 8) }).key });
+      // cmd만 먼저 띄우고, 이어 열 명령은 입력줄에 적어만 둔다 (Enter는 사용자가)
+      return json({ key: spawnTerm({ sid: s.id, cwd: s.cwd, args: [], label: s.name || s.first || s.id.slice(0, 8), type: 'claude --resume ' + s.id }).key });
     }
     const g = G.groups.find(x => x.id === b.gid), cwd = g?.dirs?.[0] || homedir();
     const claude = !!b.claude;
@@ -195,11 +204,11 @@ function claim() {
     if (t) { t.sid = sid; taken.add(sid); }
   }
 }
-function spawnTerm({ sid, cwd, args, label, claude }) {
+function spawnTerm({ sid, cwd, args, label, claude, type }) {
   if (!existsSync(cwd)) cwd = homedir();
   const p = pty.spawn('cmd.exe', args, { name: 'xterm-256color', cols: 120, rows: 30, cwd, env: ENV, useConpty: true });
   const t = { key: 'k' + (++NK), sid, label, cwd, at: Date.now(), claude: !!claude, pty: p, buf: '', clients: new Set() };
-  p.onData(d => { t.buf += d; if (t.buf.length > BUF_MAX) t.buf = t.buf.slice(-BUF_MAX); for (const ws of t.clients) ws.readyState === 1 && ws.send(d); });
+  p.onData(d => { if (type && /[A-Za-z]:\\[^\r\n]*>/.test(t.buf + d)) { const w = type; type = null; setTimeout(() => { try { p.write(w); } catch {} }, 150); } t.buf += d; if (t.buf.length > BUF_MAX) t.buf = t.buf.slice(-BUF_MAX); for (const ws of t.clients) ws.readyState === 1 && ws.send(d); });
   p.onExit(() => { TERMS.delete(t.key); for (const ws of t.clients) ws.close(); });
   TERMS.set(t.key, t);
   return t;

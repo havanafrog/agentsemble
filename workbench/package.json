@@ -1,6 +1,6 @@
 {
   "name": "agentsemble-workbench",
-  "version": "0.0.1",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "Sessions by task, terminals in the page, subagent map (experimental)",
