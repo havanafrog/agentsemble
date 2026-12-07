@@ -1,0 +1,16 @@
+{
+  "name": "agentsemble-workbench",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Sessions by task, terminals in the page, subagent map (experimental)",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "node-pty": "^1.1.0",
+    "ws": "^8.23.1"
+  }
+}

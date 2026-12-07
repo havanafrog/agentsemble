@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="ko" class="pixel">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agentsemble 작업대</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@2.40.3/dist/galmuri.css">
+<link rel="stylesheet" href="/xterm.css">
+<style>
+  /* 8741 보드의 픽셀 스킨 값을 그대로 쓴다 (배경 점무늬만 뺐다) */
+  .pixel {
+    color-scheme: light;
+    --page: #f0eee6; --surface: #faf9f5; --tint: #ebe6da; --frame: #3d3929;
+    --text: #161616; --sub: #3f3f3f; --faint: #5f5f5f; --hair: #d6d1c4;
+    --live: #d9435e; --calm: #c6613f; --warn: #b8640f; --good: #5f8a3a; --me: #6a9bcc;
+    --win: inset 0 0 0 2px var(--frame), 0 0 0 2px var(--surface), 4px 4px 0 2px #cbc5b5;
+  }
+  * { box-sizing: border-box; }
+  .pixel *, .pixel *::before, .pixel *::after { border-radius: 0 !important; }
+  html, body { height: 100%; }
+  body { margin: 0; display: flex; color: var(--text); background: var(--page);
+    font: 12px/1.7 "Galmuri11", "DungGeunMo", ui-monospace, monospace; -webkit-font-smoothing: none; }
+  button, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--calm) !important; outline-offset: 2px; }
+  .btn { border: 2px solid var(--frame); background: var(--surface); box-shadow: 2px 2px 0 #cbc5b5; padding: 2px 8px; cursor: pointer; font-weight: 700; white-space: nowrap; }
+  .btn:hover { border-color: var(--calm); color: var(--calm); }
+  .btn:active { transform: translate(2px, 2px); box-shadow: none; }
+  .btn[aria-pressed="true"] { background: var(--frame); color: var(--surface); border-color: var(--frame); }
+
+  /* 사이드바 */
+  .side { width: 290px; flex: none; height: 100vh; display: flex; flex-direction: column; background: var(--surface);
+    border-right: 2px solid var(--frame); box-shadow: 4px 0 0 #e3ded1; position: relative; z-index: 2; }
+  .sh { padding: 14px 14px 8px; }
+  h1 { font: 700 20px/1.2 "Galmuri11", ui-monospace, monospace; color: #ffd84a; letter-spacing: .04em; margin: 0 0 10px;
+    text-shadow: -1px 0 #161616, 1px 0 #161616, 0 -1px #161616, 0 1px #161616, 3px 3px 0 #161616; }
+  h1 small { font-size: 11px; color: var(--calm); text-shadow: none; letter-spacing: .08em; margin-left: 6px; }
+  .tools { display: flex; gap: 6px; }
+  .q { flex: 1; min-width: 0; border: 2px solid var(--frame); background: #fff; padding: 3px 6px; }
+  .legend { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; font-size: 10.5px; color: var(--faint); }
+  .slist { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 4px 12px 24px; }
+  .grp { margin-top: 10px; }
+  .gh { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; padding: 4px; cursor: pointer; text-align: left; font-weight: 700; }
+  .gh:hover { background: var(--page); }
+  .gh .ini { width: 20px; height: 20px; flex: none; display: grid; place-items: center; background: var(--frame); color: var(--surface); font-size: 11px; }
+  .gh.none .ini { background: var(--page); color: var(--text); box-shadow: inset 0 0 0 2px var(--hair); }
+  .gh .lb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gh .n { color: var(--faint); font-weight: 400; }
+  .gh .run { color: var(--live); font-weight: 700; }
+  .gh .car { color: var(--faint); width: 10px; }
+  .gh.drop { outline: 2px dashed var(--calm); outline-offset: -2px; background: var(--tint); }
+  .items { margin: 2px 0 0 13px; padding-left: 9px; border-left: 2px dashed var(--hair); }
+  .grp.fold .items { display: none; }
+  .it { position: relative; display: block; width: 100%; border: 0; background: none; text-align: left; padding: 4px 6px; cursor: pointer; color: var(--faint); }
+  .it:hover { background: var(--page); }
+  .it[aria-current="true"] { background: var(--tint); }
+  .it[aria-current="true"]::before { content: '▶'; position: absolute; left: -15px; top: 6px; color: var(--calm); font-size: 10px; }
+  .it b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+  .it small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+  .it.on { color: var(--text); }
+  .it.on small { color: var(--faint); }
+  /* 실행 상태 */
+  .st { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 0 5px; margin-right: 5px; vertical-align: 1px; }
+  .st.busy { background: var(--live); color: #fff; }
+  .st.idle { background: var(--calm); color: #fff; }
+  .st.open { background: var(--frame); color: var(--surface); }
+  .st.away { background: none; box-shadow: inset 0 0 0 2px currentColor; }
+  .st.away.busy { color: var(--live); } .st.away.idle { color: var(--calm); }
+  .it.dragging { opacity: .4; }
+  .ren { width: 100%; border: 2px solid var(--calm); background: #fff; padding: 1px 4px; font-weight: 700; }
+
+  /* 본문: 터미널 */
+  main { flex: 1; min-width: 0; height: 100vh; display: flex; flex-direction: column; }
+  .top { display: flex; align-items: flex-end; gap: 8px; padding: 10px 16px 0; border-bottom: 2px solid var(--frame); flex: none; }
+  .tabs { display: flex; gap: 6px; overflow-x: auto; flex: 1; min-width: 0; scrollbar-width: thin; }
+  .tab { border: 2px solid transparent; border-bottom: 0; background: none; padding: 5px 12px; cursor: pointer; font-weight: 700; color: var(--sub); white-space: nowrap; }
+  .tab[aria-selected="true"] { color: var(--surface); background: var(--frame); border-color: var(--frame); }
+  .tab .x { margin-left: 8px; opacity: .7; }
+  .tab .st { margin-right: 6px; }
+  .acts { display: flex; gap: 6px; padding-bottom: 6px; }
+  .body { flex: 1; min-height: 0; display: flex; }
+  .terms { flex: 1; min-width: 0; position: relative; }
+  .term { position: absolute; inset: 10px 12px 12px 16px; padding: 8px; background: #1e1e1e; box-shadow: var(--win); display: none; }
+  .term.on { display: block; }
+  .empty { color: var(--faint); padding: 50px 20px; text-align: center; line-height: 2; }
+
+  /* 옵션 패널: 대화 / 구성도 */
+  .panel { width: min(560px, 46%); flex: none; border-left: 2px solid var(--frame); background: var(--surface); display: flex; flex-direction: column; box-shadow: -4px 0 0 #e3ded1; }
+  .panel[hidden] { display: none; }
+  .ph { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 2px solid var(--frame); }
+  .ph b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+  .pbody { flex: 1; overflow-y: auto; padding: 12px 14px 30px; }
+  .chat { display: flex; flex-direction: column; gap: 10px; }
+  .bub { max-width: 88%; padding: 8px 12px; white-space: pre-wrap; word-break: break-word; line-height: 1.6; }
+  .bub.me { align-self: flex-end; background: var(--me); color: #fff; box-shadow: 3px 3px 0 #cbc5b5; }
+  .bub.claude { align-self: flex-start; background: #fff; box-shadow: inset 0 0 0 2px var(--hair), 3px 3px 0 #cbc5b5; }
+  .bub .t { display: block; font-size: 10.5px; opacity: .75; margin-bottom: 3px; }
+  .tl { align-self: flex-start; font-size: 11px; color: var(--faint); padding: 0 4px; }
+
+  /* 구성도: 네모 + 점선 */
+  .tree { padding: 4px 0 0 4px; }
+  .node { background: #fff; box-shadow: var(--win); padding: 8px 11px; position: relative; max-width: 440px; }
+  .node.root { background: var(--tint); }
+  .node .hd { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .node .ty { background: var(--frame); color: var(--surface); padding: 0 6px; font-weight: 700; font-size: 11px; }
+  .node .md { color: var(--faint); font-size: 10.5px; }
+  .node .ds { margin-top: 3px; font-weight: 700; word-break: break-word; }
+  .node .tk { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; }
+  .node .tk span { background: var(--tint); box-shadow: inset 0 0 0 1px var(--hair); padding: 0 5px; font-size: 10.5px; }
+  .node .ft { margin-top: 4px; color: var(--faint); font-size: 10.5px; }
+  .node.running { box-shadow: inset 0 0 0 2px var(--live), 0 0 0 2px var(--surface), 4px 4px 0 2px #cbc5b5; }
+  .kids { margin-left: 22px; padding-left: 22px; border-left: 2px dashed var(--frame); padding-top: 12px; }
+  .kid { position: relative; padding-bottom: 12px; }
+  .kid::before { content: ''; position: absolute; left: -22px; top: 18px; width: 20px; border-top: 2px dashed var(--frame); }
+  .kids > .kid:last-child { padding-bottom: 0; }
+  .kids > .kid:last-child::after { content: ''; position: absolute; left: -24px; top: 20px; bottom: 0; width: 4px; background: var(--surface); }
+  .sum { color: var(--faint); margin: 0 0 10px; font-size: 11px; }
+
+  /* 우클릭 메뉴 */
+  .menu { position: fixed; z-index: 30; background: var(--surface); box-shadow: var(--win); padding: 6px; min-width: 180px; }
+  .menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+  .menu button:hover:not(:disabled) { background: var(--tint); }
+  .menu button:disabled { color: #aaa; cursor: default; }
+  .menu hr { border: 0; border-top: 2px dashed var(--hair); margin: 4px 2px; }
+  .menu .del { color: var(--live); }
+  .menu .cap { font-size: 10.5px; color: var(--faint); padding: 2px 10px; }
+  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--frame); color: var(--surface); padding: 8px 14px; box-shadow: 4px 4px 0 #cbc5b5; z-index: 40; }
+  @media (prefers-reduced-motion: no-preference) {
+    .st.busy:not(.away) { animation: blink 1.2s steps(1) infinite; }
+    @keyframes blink { 50% { opacity: .55; } }
+  }
+</style>
+
+<aside class="side">
+  <div class="sh">
+    <h1>agentsemble<small>작업대</small></h1>
+    <div class="tools"><input class="q" id="q" placeholder="찾기" aria-label="세션 찾기"><button class="btn" id="addg" title="새 과제">+ 과제</button></div>
+    <div class="legend"><span><span class="st busy">작업 중</span></span><span><span class="st idle">입력 대기</span></span><span><span class="st away idle">다른 창</span></span></div>
+  </div>
+  <div class="slist" id="slist"></div>
+</aside>
+<main>
+  <div class="top">
+    <div class="tabs" id="tabs" role="tablist"></div>
+    <div class="acts">
+      <button class="btn" id="bchat" aria-pressed="false" title="선택한 세션의 대화 기록">대화</button>
+      <button class="btn" id="btree" aria-pressed="false" title="선택한 세션의 서브에이전트 구성">구성도</button>
+    </div>
+  </div>
+  <div class="body">
+    <div class="terms" id="terms"><div class="empty" id="empty">왼쪽 세션을 누르면 여기 터미널에서 이어 엽니다.<br>한 번 연 터미널은 서버가 계속 들고 있어서, 다시 누르거나 새로고침해도 바로 붙습니다.<br>다른 창에서 이미 돌고 있는 세션은 대화만 보여 줍니다.</div></div>
+    <aside class="panel" id="panel" hidden>
+      <div class="ph"><b id="pname"></b><button class="btn" id="px" title="닫기">✕</button></div>
+      <div class="pbody" id="pbody"></div>
+    </aside>
+  </div>
+</main>
+<div class="menu" id="menu" hidden></div>
+
+<script src="/xterm.js"></script><script src="/fit.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const when = m => new Date(m).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const folder = c => String(c).split(/[\\/]/).filter(Boolean).slice(-2).join('/');
+const label = s => s.name || s.first || s.id.slice(0, 8);
+let ST = { groups: [], sessions: [] }, SIG = '', CUR = null, EDIT = null, PANEL = null;  // PANEL: 'chat' | 'tree' | null
+
+function toast(t) { const el = document.createElement('div'); el.className = 'toast'; el.textContent = t; document.body.append(el); setTimeout(() => el.remove(), 3200); }
+async function post(path, b, quiet) {
+  const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
+  if (!r.ok && !quiet) toast(r.status === 409 ? '지금 열려 있는 창의 세션이라 할 수 없습니다.' : '실패했습니다 (' + r.status + ')');
+  if (!quiet) await load(true);
+  return r;
+}
+
+// 실행 상태 배지
+function badge(s) {
+  if (!s) return '';
+  if (s.here && !s.live) return '<span class="st open">여는 중</span>';
+  if (!s.live) return '';
+  const k = s.busy ? 'busy' : 'idle', t = s.busy ? '작업 중' : '입력 대기';
+  return s.here ? `<span class="st ${k}">${t}</span>` : `<span class="st away ${k}" title="다른 창에서 실행 중">${t} · 다른 창</span>`;
+}
+
+async function load(force) {
+  const j = await (await fetch('/api/state')).json();
+  const sig = JSON.stringify(j);
+  if (!force && sig === SIG) return;
+  SIG = sig; ST = j; if (!EDIT) render(); syncTabs();
+}
+
+function render() {
+  const q = $('q').value.trim().toLowerCase();
+  const hit = s => !q || (label(s) + ' ' + s.cwd).toLowerCase().includes(q);
+  const blocks = [...ST.groups.map(g => ({ g, list: ST.sessions.filter(s => s.g === g.id && hit(s)) })),
+    { g: { id: null, name: '미분류' }, list: ST.sessions.filter(s => !s.g && hit(s)) }];
+  $('slist').innerHTML = blocks.map(({ g, list }) => {
+    if (q && !list.length) return '';
+    const fold = g.fold && !q, run = list.filter(s => s.live).length;
+    return `<div class="grp${fold ? ' fold' : ''}" data-g="${esc(g.id ?? '')}">
+      <button class="gh${g.id ? '' : ' none'}" data-gh="${esc(g.id ?? '')}"><span class="car">${fold ? '▸' : '▾'}</span><span class="ini">${esc([...g.name][0] || '?')}</span><span class="lb">${esc(g.name)}</span>${run ? `<span class="run" title="실행 중">⚔${run}</span>` : ''}<span class="n">${list.length}</span></button>
+      <div class="items">${list.map(s => `<button class="it${s.live || s.here ? ' on' : ''}" draggable="true" data-id="${s.id}" aria-current="${s.id === CUR}" title="${esc(s.cwd)}">
+        <b>${badge(s)}${esc(label(s))}</b><small>${esc(folder(s.cwd))} · ${when(s.m)}</small></button>`).join('')}</div></div>`;
+  }).join('');
+}
+$('q').oninput = render;
+
+// ── 터미널 탭 ─────────────────────────────────────
+const TABS = new Map();  // key → { key, tab, box, term, ws, fit }
+function syncTabs() {
+  fetch('/api/terms').then(r => r.json()).then(list => {
+    const keys = new Set(list.map(t => t.key));
+    for (const t of list) if (!TABS.has(t.key)) addTab(t, false);
+    for (const [k, t] of TABS) if (!keys.has(k) && t.ws.readyState !== 1) dropTab(t);
+    for (const t of list) { const x = TABS.get(t.key); if (x) { x.sid = t.sid; const s = ST.sessions.find(y => y.id === t.sid); x.tab.querySelector('.lb').textContent = s ? label(s).slice(0, 20) : t.label.slice(0, 20); x.tab.querySelector('.bd').innerHTML = badge(s); } }
+    $('empty').hidden = TABS.size > 0;
+  });
+}
+function addTab(t, focus) {
+  const tab = document.createElement('button'); tab.className = 'tab'; tab.dataset.k = t.key;
+  tab.innerHTML = '<span class="bd"></span><span class="lb"></span><span class="x" title="터미널 끝내기">✕</span>';
+  tab.querySelector('.lb').textContent = t.label.slice(0, 20);
+  $('tabs').append(tab);
+  const box = document.createElement('div'); box.className = 'term'; $('terms').append(box);
+  const term = new Terminal({ fontFamily: 'Consolas, "D2Coding", "Malgun Gothic", monospace', fontSize: 13, cursorBlink: true, scrollback: 5000, theme: { background: '#1e1e1e' } });
+  const fit = new FitAddon.FitAddon(); term.loadAddon(fit); term.open(box);
+  const ws = new WebSocket(`ws://${location.host}/t?key=` + t.key);
+  const x = { key: t.key, sid: t.sid, tab, box, term, ws, size: () => { try { if (!box.classList.contains('on')) return; fit.fit(); ws.readyState === 1 && ws.send('\x00r' + term.cols + ',' + term.rows); } catch {} } };
+  ws.onopen = x.size; ws.onmessage = e => term.write(e.data);
+  ws.onclose = () => { term.write('\r\n\x1b[90m[터미널 종료]\x1b[0m\r\n'); setTimeout(syncTabs, 300); };
+  term.onData(d => ws.readyState === 1 && ws.send(d));
+  TABS.set(t.key, x); $('empty').hidden = true;
+  if (focus || TABS.size === 1) pickTab(t.key);
+}
+function pickTab(k) {
+  for (const [kk, x] of TABS) { const on = kk === k; x.tab.setAttribute('aria-selected', on); x.box.classList.toggle('on', on); }
+  const x = TABS.get(k); if (!x) return;
+  requestAnimationFrame(() => { x.size(); x.term.focus(); });
+  if (x.sid && x.sid !== CUR) { CUR = x.sid; render(); refreshPanel(); }
+}
+function dropTab(x) {
+  x.term.dispose(); x.tab.remove(); x.box.remove(); TABS.delete(x.key);
+  const next = [...TABS.keys()].at(-1); if (next) pickTab(next); else $('empty').hidden = false;
+}
+$('tabs').addEventListener('click', async e => {
+  const tab = e.target.closest('.tab'); if (!tab) return;
+  const x = TABS.get(tab.dataset.k);
+  if (e.target.classList.contains('x')) {
+    if (!confirm('이 터미널을 끝낼까요? 안에서 돌던 claude도 같이 끝납니다.')) return;
+    await post('/api/kill', { key: x.key }, true); x.ws.close(); dropTab(x); load(true); return;
+  }
+  pickTab(x.key);
+});
+addEventListener('resize', () => TABS.forEach(x => x.size()));
+new ResizeObserver(() => TABS.forEach(x => x.size())).observe($('terms'));
+
+async function openTerm(body) {
+  const r = await post('/api/term', body, true);
+  if (r.status === 409) return false;
+  if (!r.ok) { toast('열지 못했습니다 (' + r.status + ')'); return true; }
+  const { key } = await r.json();
+  if (!TABS.has(key)) addTab({ key, sid: body.sid || null, label: body.sid ? label(ST.sessions.find(s => s.id === body.sid)) : '여는 중…' }, true);
+  pickTab(key); load(true);
+  return true;
+}
+
+// 세션 클릭: 이 페이지 터미널이 있으면 그리로, 없으면 이어 열기, 다른 창에서 돌면 대화만
+async function choose(id) {
+  CUR = id; render();
+  const s = ST.sessions.find(x => x.id === id);
+  if (s?.here) { if (!TABS.has(s.here)) addTab({ key: s.here, sid: id, label: label(s) }, true); return pickTab(s.here); }
+  if (s?.live) { toast('다른 창에서 실행 중인 세션이라 대화만 보여 줍니다.'); if (!PANEL) setPanel('chat'); else refreshPanel(); return; }
+  await openTerm({ sid: id });
+  refreshPanel();
+}
+
+// ── 옵션 패널 ─────────────────────────────────────
+function setPanel(k) {
+  PANEL = PANEL === k ? null : k;
+  $('bchat').setAttribute('aria-pressed', PANEL === 'chat'); $('btree').setAttribute('aria-pressed', PANEL === 'tree');
+  $('panel').hidden = !PANEL; refreshPanel();
+}
+$('bchat').onclick = () => setPanel('chat');
+$('btree').onclick = () => setPanel('tree');
+$('px').onclick = () => setPanel(PANEL);
+async function refreshPanel(soft) {
+  if (!PANEL) return;
+  const s = ST.sessions.find(x => x.id === CUR);
+  $('pname').textContent = (PANEL === 'chat' ? '대화 · ' : '구성도 · ') + (s ? label(s) : '세션을 고르세요');
+  if (!s) { $('pbody').innerHTML = '<div class="empty">왼쪽에서 세션을 고르세요.</div>'; return; }
+  const want = PANEL, id = s.id;
+  if (!soft) $('pbody').innerHTML = '<div class="empty">불러오는 중…</div>';
+  const r = await fetch((want === 'chat' ? '/api/log?id=' : '/api/agents?id=') + id);
+  if (PANEL !== want || CUR !== id) return;
+  if (!r.ok) { $('pbody').innerHTML = '<div class="empty">기록을 찾지 못했습니다.</div>'; return; }
+  const j = await r.json(), pb = $('pbody'), atEnd = pb.scrollHeight - pb.scrollTop - pb.clientHeight < 40;
+  if (want === 'chat') {
+    pb.innerHTML = '<div class="chat">' + (j.map(x => x.who === 'tools'
+      ? `<div class="tl">🔧 ${esc([...new Set(x.names)].slice(0, 6).join(', '))}${x.names.length > 6 ? ' …' : ''}</div>`
+      : `<div class="bub ${x.who}"><span class="t">${x.at ? when(x.at) : ''}</span>${esc(x.text)}</div>`).join('') || '<div class="empty">글이 없습니다.</div>') + '</div>';
+    if (!soft || atEnd) pb.scrollTop = pb.scrollHeight;
+  } else pb.innerHTML = tree(s, j);
+}
+// 세션 = 맨 위 네모, 서브에이전트 = 점선으로 이어진 네모. spawnDepth가 깊으면 앞의 얕은 에이전트 밑으로.
+function tree(s, list) {
+  const node = (a) => `<div class="node${a.running ? ' running' : ''}">
+    <div class="hd"><span class="ty">${esc(a.type)}</span>${a.running ? '<span class="st busy">실행 중</span>' : a.finished ? '<span class="st idle" style="background:var(--good)">완료</span>' : '<span class="st away" style="color:var(--faint)">멈춤</span>'}${a.bg ? '<span class="md">백그라운드</span>' : ''}<span class="md">${esc(a.model)}</span></div>
+    <div class="ds">${esc(a.desc || '(설명 없음)')}</div>
+    ${a.tools.length ? `<div class="tk">${a.tools.slice(0, 6).map(([n, c]) => `<span>${esc(n)} ${c}</span>`).join('')}${a.tools.length > 6 ? `<span>+${a.tools.length - 6}</span>` : ''}</div>` : ''}
+    <div class="ft">${when(a.start)} 시작 · ${when(a.m)} 마지막</div></div>`;
+  // 깊이로 나무 만들기
+  const root = { kids: [] }, stack = [root];
+  for (const a of list) { const d = Math.max(1, a.depth); while (stack.length > d) stack.pop(); const n = { a, kids: [] }; (stack.at(-1) || root).kids.push(n); stack.push(n); }
+  const kids = ns => ns.length ? `<div class="kids">${ns.map(n => `<div class="kid">${node(n.a)}${kids(n.kids)}</div>`).join('')}</div>` : '';
+  const run = list.filter(a => a.running).length;
+  return `<p class="sum">서브에이전트 ${list.length}개${run ? ` · 실행 중 ${run}` : ''}</p>
+    <div class="tree"><div class="node root"><div class="hd"><span class="ty" style="background:var(--calm)">세션</span>${badge(s)}</div><div class="ds">${esc(label(s))}</div><div class="ft">${esc(folder(s.cwd))}</div></div>
+    ${list.length ? kids(root.kids) : '<p class="sum" style="margin:14px 0 0">이 세션에서 만든 서브에이전트가 없습니다.</p>'}</div>`;
+}
+
+// ── 사이드바 동작 ─────────────────────────────────
+$('slist').addEventListener('click', e => {
+  const it = e.target.closest('.it'); if (it && !EDIT) return choose(it.dataset.id);
+  const gh = e.target.closest('.gh'); if (gh && gh.dataset.gh) { const g = ST.groups.find(x => x.id === gh.dataset.gh); post('/api/groups', { op: 'fold', gid: g.id, fold: !g.fold }); }
+});
+function menu(e, html) {
+  e.preventDefault(); const m = $('menu'); m.innerHTML = html; m.hidden = false;
+  m.style.left = Math.min(e.clientX, innerWidth - m.offsetWidth - 6) + 'px';
+  m.style.top = Math.min(e.clientY, innerHeight - m.offsetHeight - 6) + 'px';
+}
+const hide = () => { $('menu').hidden = true; };
+addEventListener('click', e => { if (!e.target.closest('#menu')) hide(); });
+addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
+addEventListener('blur', hide);
+
+$('slist').addEventListener('contextmenu', e => {
+  const it = e.target.closest('.it'), gh = e.target.closest('.gh');
+  if (it) {
+    const s = ST.sessions.find(x => x.id === it.dataset.id), dis = s.live || s.here ? ' disabled title="실행 중인 세션은 그 창에서 /rename 하세요"' : '';
+    menu(e, `<div class="cap">${esc(label(s))}</div>
+      <button data-a="open" data-id="${s.id}"${s.live && !s.here ? ' disabled' : ''}>${s.here ? '터미널로 가기' : '터미널에서 이어 열기'}</button>
+      <button data-a="chat" data-id="${s.id}">대화 보기</button>
+      <button data-a="tree" data-id="${s.id}">구성도 보기</button>
+      <button data-a="ren" data-id="${s.id}"${dis}>이름 바꾸기</button>
+      <hr><div class="cap">과제로 이동</div>
+      ${ST.groups.map(g => `<button data-a="mv" data-id="${s.id}" data-g="${g.id}"${g.id === s.g ? ' disabled' : ''}>　${esc(g.name)}</button>`).join('')}
+      <button data-a="mv" data-id="${s.id}" data-g=""${!s.g ? ' disabled' : ''}>　미분류</button>
+      <hr><button class="del" data-a="del" data-id="${s.id}"${dis}>삭제 (휴지통)</button>`);
+  } else if (gh) {
+    const id = gh.dataset.gh;
+    if (!id) return menu(e, `<button data-a="addg">새 과제</button>`);
+    const g = ST.groups.find(x => x.id === id);
+    menu(e, `<div class="cap">${esc(g.name)}</div>
+      <button data-a="gnew" data-g="${id}"${g.dirs?.length ? '' : ' disabled title="폴더가 정해진 과제만"'}>이 폴더에서 새 claude</button>
+      <button data-a="gcmd" data-g="${id}">이 폴더에서 cmd</button>
+      <hr><button data-a="gren" data-g="${id}">이름 바꾸기</button>
+      <button data-a="up" data-g="${id}">위로</button><button data-a="down" data-g="${id}">아래로</button>
+      <button data-a="addg">새 과제</button>
+      <hr><button class="del" data-a="gdel" data-g="${id}">과제 삭제 (세션은 미분류로)</button>`);
+  }
+});
+$('menu').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return; hide();
+  const { a, id, g } = b.dataset;
+  if (a === 'open') choose(id);
+  if (a === 'chat' || a === 'tree') { CUR = id; render(); if (PANEL !== a) setPanel(a); else refreshPanel(); }
+  if (a === 'ren') rename(document.querySelector(`.it[data-id="${id}"] b`), label(ST.sessions.find(x => x.id === id)), n => post('/api/rename', { id, name: n }));
+  if (a === 'mv') post('/api/groups', { op: 'move', id, gid: g || null });
+  if (a === 'del') { const s = ST.sessions.find(x => x.id === id); if (confirm(`"${label(s)}" 대화를 휴지통 폴더로 옮길까요?\n(workbench/trash 에서 되살릴 수 있습니다)`)) { const r = await post('/api/delete', { id }); if (r.ok && CUR === id) { CUR = null; refreshPanel(); } } }
+  if (a === 'addg') newGroup();
+  if (a === 'gren') rename(document.querySelector(`.gh[data-gh="${g}"] .lb`), ST.groups.find(x => x.id === g).name, n => post('/api/groups', { op: 'rename', gid: g, name: n }));
+  if (a === 'up' || a === 'down') post('/api/groups', { op: a, gid: g });
+  if (a === 'gnew') openTerm({ gid: g, claude: true });
+  if (a === 'gcmd') openTerm({ gid: g });
+  if (a === 'gdel') { const gr = ST.groups.find(x => x.id === g); if (confirm(`"${gr.name}" 과제를 지울까요? 안의 세션은 지워지지 않고 미분류로 갑니다.`)) post('/api/groups', { op: 'del', gid: g }); }
+});
+function newGroup() { const n = prompt('새 과제 이름'); if (n && n.trim()) post('/api/groups', { op: 'add', name: n.trim() }); }
+$('addg').onclick = newGroup;
+
+// 그 자리에서 이름 고치기: Enter 저장, Esc 취소
+function rename(el, old, save) {
+  if (!el) return;
+  EDIT = true;
+  const inp = document.createElement('input'); inp.className = 'ren'; inp.value = old;
+  el.replaceWith(inp); inp.focus(); inp.select();
+  let done = false;
+  const end = ok => { if (done) return; done = true; EDIT = null; const v = inp.value.trim(); if (ok && v && v !== old) save(v); else render(); };
+  inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') end(true); if (e.key === 'Escape') end(false); };
+  inp.onblur = () => end(true);
+  inp.onclick = e => e.stopPropagation();
+}
+
+// 끌어서 과제로 옮기기
+let DRAG = null;
+$('slist').addEventListener('dragstart', e => { const it = e.target.closest('.it'); if (!it) return; DRAG = it.dataset.id; it.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; });
+$('slist').addEventListener('dragend', () => { DRAG = null; document.querySelectorAll('.dragging,.drop').forEach(x => x.classList.remove('dragging', 'drop')); });
+$('slist').addEventListener('dragover', e => { const g = e.target.closest('.grp'); if (!DRAG || !g) return; e.preventDefault(); document.querySelectorAll('.gh.drop').forEach(x => x.classList.remove('drop')); g.querySelector('.gh').classList.add('drop'); });
+$('slist').addEventListener('drop', e => { const g = e.target.closest('.grp'); if (!DRAG || !g) return; e.preventDefault(); const s = ST.sessions.find(x => x.id === DRAG); const gid = g.dataset.g || null; if (s && s.g !== gid) post('/api/groups', { op: 'move', id: DRAG, gid }); });
+
+load(true);
+setInterval(() => { load(); if (PANEL) refreshPanel(true); }, 5000);
+</script>
+</html>
