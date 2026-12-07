@@ -59,11 +59,15 @@
   .it.on small { color: var(--faint); }
   /* 실행 상태 */
   .st { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 0 5px; margin-right: 5px; vertical-align: 1px; }
-  .st.busy { background: var(--live); color: #fff; }
-  .st.idle { background: var(--calm); color: #fff; }
+  /* 작업 중 = 파랑(돌아가는 중, 기다리면 됨) / 입력 대기 = 노랑(내 차례, 눈에 띄게) */
+  .pixel { --run: #1f6feb; --run-bg: #e3edff; --wait: #ffd02e; --wait-bg: #fff4c2; }
+  .st.busy { background: var(--run); color: #fff; }
+  .st.idle { background: var(--wait); color: #161616; box-shadow: inset 0 0 0 2px #161616; }
   .st.open { background: var(--frame); color: var(--surface); }
-  .st.away { background: none; box-shadow: inset 0 0 0 2px currentColor; }
-  .st.away.busy { color: var(--live); } .st.away.idle { color: var(--calm); }
+  .st.away { background: #fff; }
+  .st.away.busy { color: var(--run); box-shadow: inset 0 0 0 2px var(--run); }
+  .st.away.idle { color: #8a6a00; background: var(--wait-bg); box-shadow: inset 0 0 0 2px #d9a800; }
+  .tab[aria-selected="true"] .st.idle { box-shadow: none; }
   .it.dragging { opacity: .4; }
   .ren { width: 100%; border: 2px solid var(--calm); background: #fff; padding: 1px 4px; font-weight: 700; }
 
@@ -161,14 +165,24 @@
   .fvh { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 2px solid var(--hair); }
   .fvh b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fvt { margin: 0; padding: 8px 10px; max-height: 60vh; overflow: auto; font: 12px/1.5 Consolas, "D2Coding", "Malgun Gothic", monospace; white-space: pre; }
+  /* 크기 조절 손잡이 */
+  .grip { position: absolute; top: 0; bottom: 0; width: 8px; cursor: col-resize; z-index: 5; }
+  .grip:hover, .grip.on { background: color-mix(in srgb, var(--calm) 35%, transparent); }
+  .side > .grip { right: -6px; }
+  .panel { position: relative; }
+  .panel > .grip { left: -6px; }
+  body.sizing { user-select: none; cursor: col-resize; }
+  body.sizing .term { pointer-events: none; }
   .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--frame); color: var(--surface); padding: 8px 14px; box-shadow: 4px 4px 0 #cbc5b5; z-index: 40; }
   @media (prefers-reduced-motion: no-preference) {
     .st.busy:not(.away) { animation: blink 1.2s steps(1) infinite; }
+    .st.idle:not(.away) { animation: nudge 1.6s steps(1) infinite; }
     @keyframes blink { 50% { opacity: .55; } }
+    @keyframes nudge { 50% { background: #fff; } }
   }
 </style>
 
-<aside class="side">
+<aside class="side" id="side"><div class="grip" id="gl" title="끌어서 너비 조절 · 두 번 누르면 원래대로"></div>
   <div class="sh">
     <h1>agentsemble<small>작업대</small></h1>
     <div class="tools"><input class="q" id="q" placeholder="찾기" aria-label="세션 찾기"><button class="btn" id="addg" title="새 과제">+ 과제</button></div>
@@ -188,7 +202,7 @@
   </div>
   <div class="body">
     <div class="terms" id="terms"><div class="empty" id="empty">왼쪽 세션을 누르면 그 폴더에서 cmd가 먼저 열리고, 이어 열 명령(claude --resume …)이 입력줄에 적혀 있습니다. Enter를 누르면 시작합니다.<br>한 번 연 터미널은 서버가 계속 들고 있어서, 다시 누르거나 새로고침해도 바로 붙습니다.<br>다른 창에서 이미 돌고 있는 세션은 대화만 보여 줍니다.</div></div>
-    <aside class="panel" id="panel" hidden>
+    <aside class="panel" id="panel" hidden><div class="grip" id="gr" title="끌어서 너비 조절 · 두 번 누르면 원래대로"></div>
       <div class="ph"><b id="pname"></b><button class="btn" id="px" title="닫기">✕</button></div>
       <div class="pbody" id="pbody"></div>
     </aside>
@@ -247,8 +261,10 @@ async function load(force) {
 function render() {
   const q = $('q').value.trim().toLowerCase();
   const hit = s => !q || (label(s) + ' ' + s.cwd).toLowerCase().includes(q);
-  const blocks = [...ST.groups.map(g => ({ g, list: ST.sessions.filter(s => s.g === g.id && hit(s)) })),
-    { g: { id: null, name: '미분류' }, list: ST.sessions.filter(s => !s.g && hit(s)) }];
+  const rank = s => s.live ? (s.busy ? 0 : 1) : s.here ? 2 : 3;
+  const order = l => l.sort((a, b) => rank(a) - rank(b) || b.m - a.m);
+  const blocks = [...ST.groups.map(g => ({ g, list: order(ST.sessions.filter(s => s.g === g.id && hit(s))) })),
+    { g: { id: null, name: '미분류' }, list: order(ST.sessions.filter(s => !s.g && hit(s))) }];
   $('slist').innerHTML = blocks.map(({ g, list }) => {
     if (q && !list.length) return '';
     const fold = g.fold && !q, run = list.filter(s => s.live).length;
@@ -582,6 +598,23 @@ $('slist').addEventListener('dragstart', e => { const it = e.target.closest('.it
 $('slist').addEventListener('dragend', () => { DRAG = null; document.querySelectorAll('.dragging,.drop').forEach(x => x.classList.remove('dragging', 'drop')); });
 $('slist').addEventListener('dragover', e => { const g = e.target.closest('.grp'); if (!DRAG || !g) return; e.preventDefault(); document.querySelectorAll('.gh.drop').forEach(x => x.classList.remove('drop')); g.querySelector('.gh').classList.add('drop'); });
 $('slist').addEventListener('drop', e => { const g = e.target.closest('.grp'); if (!DRAG || !g) return; e.preventDefault(); const s = ST.sessions.find(x => x.id === DRAG); const gid = g.dataset.g || null; if (s && s.g !== gid) post('/api/groups', { op: 'move', id: DRAG, gid }); });
+
+// 왼쪽 사이드바·오른쪽 패널 너비: 끌어서 조절, localStorage에 기억, 두 번 누르면 원래대로
+function grip(el, target, key, def, min, max, fromRight) {
+  const set = w => { target.style.width = Math.round(Math.min(Math.max(w, min), innerWidth * max)) + 'px'; };
+  const saved = +localStorage.getItem(key); if (saved) set(saved);
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('on'); document.body.classList.add('sizing');
+    const x0 = e.clientX, w0 = target.getBoundingClientRect().width;
+    const mv = ev => set(w0 + (fromRight ? x0 - ev.clientX : ev.clientX - x0));
+    const up = () => { el.removeEventListener('pointermove', mv); el.classList.remove('on'); document.body.classList.remove('sizing');
+      localStorage.setItem(key, Math.round(target.getBoundingClientRect().width)); TABS.forEach(x => x.size()); };
+    el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up, { once: true });
+  });
+  el.addEventListener('dblclick', () => { localStorage.removeItem(key); target.style.width = ''; TABS.forEach(x => x.size()); });
+}
+grip($('gl'), $('side'), 'wb.sidew', 290, 180, 0.5, false);
+grip($('gr'), $('panel'), 'wb.panelw', 560, 260, 0.7, true);
 
 load(true);
 setInterval(() => { load(); if (PANEL) refreshPanel(true); }, 5000);
