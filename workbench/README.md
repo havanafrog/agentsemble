@@ -2,6 +2,8 @@
 
 agentsemble 보드 옆에서 쓰는 세션 작업대입니다. 보드(`bin/board.mjs`)와 따로 돌고, 보드 코드는 건드리지 않습니다.
 
+![작업대 화면 (내용은 흐리게 처리)](docs/screenshot.png)
+
 ```
 cd workbench
 npm install
